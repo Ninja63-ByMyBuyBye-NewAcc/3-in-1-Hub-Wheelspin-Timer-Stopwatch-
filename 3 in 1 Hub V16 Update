@@ -1,0 +1,709 @@
+-- ==========================================
+-- BACON EMPIRE 3-IN-1 HUD - V16 (INFINITE SCALING)
+-- ==========================================
+
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local CoreGui = game:GetService("CoreGui")
+local RunService = game:GetService("RunService")
+local HttpService = game:GetService("HttpService")
+local UserInputService = game:GetService("UserInputService")
+local Debris = game:GetService("Debris")
+local player = Players.LocalPlayer
+
+-- Theme Colors
+local COLOR_BLUE_BG = Color3.fromRGB(45, 125, 210)   
+local COLOR_GOLD = Color3.fromRGB(255, 200, 0)      
+local COLOR_GREEN_SET = Color3.fromRGB(0, 255, 120)  
+local COLOR_RED = Color3.fromRGB(255, 50, 50)
+local BG_TRANSPARENCY = 0.25                        
+
+local isStopwatchRunning, isTimerRunning, isOpen = false, false, false
+local timerThread, stopConnection = nil, nil
+local timerRemaining, elapsed = 0, 0
+
+local function applyShine(uiElement, isGold)
+    local gradient = Instance.new("UIGradient")
+    local baseColor = isGold and COLOR_GOLD or COLOR_BLUE_BG
+    local shineColor = isGold and Color3.fromRGB(255, 255, 220) or Color3.fromRGB(80, 160, 240)
+    gradient.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, baseColor),
+        ColorSequenceKeypoint.new(0.4, baseColor),
+        ColorSequenceKeypoint.new(0.5, shineColor),
+        ColorSequenceKeypoint.new(0.6, baseColor),
+        ColorSequenceKeypoint.new(1, baseColor)
+    })
+    gradient.Rotation = 45
+    gradient.Parent = uiElement
+    local tween = TweenService:Create(gradient, TweenInfo.new(3.5, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1), {Offset = Vector2.new(1, 0)})
+    gradient.Offset = Vector2.new(-1, 0)
+    tween:Play()
+end
+
+local fileName = "BaconEmpireHUD_SaveData_v15_9.json"
+local hudData = {
+    wheelSlices = {}, 
+    timerSettings = {hours = 0, mins = 0, secs = 0}, 
+    stopwatchTime = 0, 
+    visualEffects = true,
+    soundEffects = true
+}
+
+local function saveConfig()
+    if writefile then pcall(function() writefile(fileName, HttpService:JSONEncode(hudData)) end) end
+end
+if isfile and isfile(fileName) and readfile then
+    pcall(function() 
+        local d = HttpService:JSONDecode(readfile(fileName)) 
+        if d then 
+            hudData.wheelSlices = d.wheelSlices or hudData.wheelSlices
+            hudData.timerSettings = d.timerSettings or hudData.timerSettings
+            hudData.stopwatchTime = d.stopwatchTime or hudData.stopwatchTime
+            hudData.visualEffects = d.visualEffects ~= nil and d.visualEffects or (d.effectsEnabled ~= nil and d.effectsEnabled or true)
+            hudData.soundEffects = d.soundEffects ~= nil and d.soundEffects or true
+        end 
+    end)
+end
+
+elapsed = hudData.stopwatchTime or 0
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "BaconEmpireHUD_ProVIP_V16"
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 100
+gui.IgnoreGuiInset = true 
+local success = pcall(function() gui.Parent = CoreGui end)
+if not success then gui.Parent = player:WaitForChild("PlayerGui") end
+
+-- Watermark Notification System
+local function playWatermark()
+    local wmTxt = Instance.new("TextLabel", gui)
+    wmTxt.Size, wmTxt.Position, wmTxt.BackgroundTransparency = UDim2.new(0.9, 0, 0, 40), UDim2.new(0.05, 0, 0, -60), 1
+    wmTxt.Font, wmTxt.TextSize, wmTxt.TextColor3 = Enum.Font.GothamBlack, 16, COLOR_GOLD
+    wmTxt.TextWrapped = true
+    local st = Instance.new("UIStroke", wmTxt) st.Color, st.Thickness = Color3.fromRGB(0,0,0), 2
+    
+    local snd = Instance.new("Sound", gui)
+    snd.SoundId = "rbxassetid://9114223194"
+    snd.Volume = 0.8
+    
+    local function popText(msg, delayTime)
+        wmTxt.Text = msg
+        if hudData.soundEffects then snd:Play() end
+        TweenService:Create(wmTxt, TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Position = UDim2.new(0.05, 0, 0, 20)}):Play()
+        task.wait(delayTime)
+        TweenService:Create(wmTxt, TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.In), {Position = UDim2.new(0.05, 0, 0, -60)}):Play()
+        task.wait(0.5)
+    end
+    
+    task.spawn(function()
+        popText("[POWERED BY BACON CLAN]", 2.5)
+        popText("[CREATED BY Ninja63/ByMyBuyBye]", 2.5)
+        wmTxt.TextSize = 13
+        popText("[JOIN BACON CLAN TODAY (Add SLAPBATTLES123087 Or Join https://www.roblox.com/communities/292762015/Bacon-clan-tco#!/about)]", 4.5)
+        wmTxt:Destroy()
+        snd:Destroy()
+    end)
+end
+playWatermark()
+
+local flashScreen = Instance.new("Frame", gui)
+flashScreen.Size, flashScreen.BackgroundTransparency, flashScreen.Visible, flashScreen.ZIndex = UDim2.new(1, 0, 1, 0), 1, false, 100
+
+local function createDamageGlow(size, pos, rot)
+    local f = Instance.new("Frame", flashScreen)
+    f.Size, f.Position, f.AnchorPoint = size, pos, Vector2.new(0.5, 0.5)
+    f.BackgroundColor3, f.BorderSizePixel = COLOR_RED, 0
+    local grad = Instance.new("UIGradient", f)
+    grad.Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 0.4), NumberSequenceKeypoint.new(1, 1)})
+    grad.Rotation = rot
+end
+createDamageGlow(UDim2.new(1, 0, 0, 25), UDim2.new(0.5, 0, 0, 12.5), 90)   
+createDamageGlow(UDim2.new(1, 0, 0, 25), UDim2.new(0.5, 0, 1, -12.5), -90) 
+createDamageGlow(UDim2.new(0, 25, 1, 0), UDim2.new(0, 12.5, 0.5, 0), 0)    
+createDamageGlow(UDim2.new(0, 25, 1, 0), UDim2.new(1, -12.5, 0.5, 0), 180) 
+
+local function playSound(soundId, isLooped)
+    if not hudData.soundEffects then return nil end
+    local sound = Instance.new("Sound", gui)
+    sound.SoundId = "rbxassetid://" .. soundId
+    sound.Volume = 0.8
+    sound.Looped = isLooped or false
+    pcall(function() sound:Play() end)
+    if not isLooped then Debris:AddItem(sound, 5) end
+    return sound
+end
+
+local function spawnConfettiEffect()
+    playSound("76586276648178")
+    
+    if not hudData.visualEffects then return end
+    
+    for i = 1, 35 do
+        local p = Instance.new("Frame", gui)
+        p.Size = UDim2.new(0, math.random(6, 12), 0, math.random(6, 12))
+        p.Position = UDim2.new(math.random(10, 90) / 100, 0, -0.1, 0)
+        p.BackgroundColor3 = Color3.fromHSV(math.random(), 0.8, 1)
+        p.BorderSizePixel = 0
+        Instance.new("UICorner", p).CornerRadius = UDim.new(0, 2)
+        local t = TweenService:Create(p, TweenInfo.new(math.random(15, 25) / 10, Enum.EasingStyle.Linear), {
+            Position = UDim2.new(p.Position.X.Scale + (math.random(-15, 15)/100), 0, math.random(80, 110)/100, 0),
+            Rotation = math.random(180, 720), BackgroundTransparency = 1
+        })
+        t:Play()
+        t.Completed:Connect(function() p:Destroy() end)
+    end
+end
+
+local function createMiniWidget(name, iconText)
+    local f = Instance.new("Frame", gui)
+    f.Name, f.Size, f.BackgroundColor3, f.BackgroundTransparency, f.Visible = name, UDim2.new(0, 160, 0, 70), COLOR_BLUE_BG, BG_TRANSPARENCY, false
+    Instance.new("UICorner", f).CornerRadius = UDim.new(0, 8)
+    local s = Instance.new("UIStroke", f) s.Color = COLOR_GOLD s.Thickness = 1.5
+    applyShine(f, false) applyShine(s, true)
+    local txt = Instance.new("TextLabel", f)
+    txt.Size, txt.Position, txt.BackgroundTransparency, txt.Font, txt.Text, txt.TextColor3, txt.TextSize = UDim2.new(1,0,0,30), UDim2.new(0,0,0,5), 1, Enum.Font.Code, iconText.." 00:00.00", COLOR_GOLD, 15
+    local btn = Instance.new("TextButton", f)
+    btn.Size, btn.Position, btn.BackgroundColor3, btn.Font, btn.Text, btn.TextColor3, btn.TextSize = UDim2.new(0.65,0,0,25), UDim2.new(0.05,0,0,35), COLOR_RED, Enum.Font.GothamBold, "START", Color3.fromRGB(255,255,255), 12
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 4)
+    local xBtn = Instance.new("TextButton", f)
+    xBtn.Size, xBtn.Position, xBtn.BackgroundColor3, xBtn.Font, xBtn.Text, xBtn.TextColor3, xBtn.TextSize = UDim2.new(0.2,0,0,25), UDim2.new(0.75,0,0,35), Color3.fromRGB(60,60,60), Enum.Font.GothamBold, "X", Color3.fromRGB(255,255,255), 12
+    Instance.new("UICorner", xBtn).CornerRadius = UDim.new(0, 4)
+    return f, txt, btn, xBtn
+end
+
+local miniStopFrame, miniStopText, miniStopBtn, miniStopX = createMiniWidget("MiniStopwatch", "⏱️")
+local miniTimerFrame, miniTimerText, miniTimerBtn, miniTimerX = createMiniWidget("MiniTimer", "⏳")
+
+local toggleBtn = Instance.new("TextButton", gui)
+toggleBtn.Size, toggleBtn.Position, toggleBtn.BackgroundColor3, toggleBtn.BackgroundTransparency, toggleBtn.Text, toggleBtn.TextSize, toggleBtn.ZIndex = UDim2.new(0,50,0,50), UDim2.new(0.5,-45,0,15), COLOR_BLUE_BG, 0.1, "👑", 30, 5
+Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(1, 0)
+local toggleStroke = Instance.new("UIStroke", toggleBtn) toggleStroke.Color, toggleStroke.Thickness = COLOR_GOLD, 2.5
+applyShine(toggleStroke, true)
+
+local settingsBtn = Instance.new("TextButton", gui)
+settingsBtn.Size, settingsBtn.Position, settingsBtn.BackgroundColor3, settingsBtn.BackgroundTransparency, settingsBtn.Text, settingsBtn.TextSize, settingsBtn.ZIndex = UDim2.new(0,40,0,40), UDim2.new(0.5,45,0,20), COLOR_BLUE_BG, 0.1, "⚙️", 24, 5
+Instance.new("UICorner", settingsBtn).CornerRadius = UDim.new(1, 0)
+local setStroke = Instance.new("UIStroke", settingsBtn) setStroke.Color, setStroke.Thickness = COLOR_GOLD, 2
+applyShine(setStroke, true)
+
+local settingsMenu = Instance.new("Frame", gui)
+settingsMenu.Size, settingsMenu.Position, settingsMenu.BackgroundColor3, settingsMenu.BackgroundTransparency, settingsMenu.Visible, settingsMenu.ZIndex = UDim2.new(0,200,0,95), UDim2.new(0.5,95,0,10), COLOR_BLUE_BG, 0.1, false, 8
+Instance.new("UICorner", settingsMenu).CornerRadius = UDim.new(0, 8)
+local setMenuStroke = Instance.new("UIStroke", settingsMenu) setMenuStroke.Color = COLOR_GOLD
+applyShine(settingsMenu, false) applyShine(setMenuStroke, true)
+
+local visualToggleBtn = Instance.new("TextButton", settingsMenu)
+visualToggleBtn.Size, visualToggleBtn.Position, visualToggleBtn.Font, visualToggleBtn.TextColor3, visualToggleBtn.TextSize, visualToggleBtn.ZIndex = UDim2.new(0.9,0,0,30), UDim2.new(0.05,0,0,10), Enum.Font.GothamBold, Color3.fromRGB(10,20,10), 12, 10
+visualToggleBtn.BackgroundColor3 = hudData.visualEffects and COLOR_GREEN_SET or COLOR_RED
+visualToggleBtn.Text = "VISUALS: " .. (hudData.visualEffects and "ON" or "OFF")
+Instance.new("UICorner", visualToggleBtn).CornerRadius = UDim.new(0, 6)
+visualToggleBtn.MouseButton1Click:Connect(function()
+    hudData.visualEffects = not hudData.visualEffects
+    visualToggleBtn.Text = "VISUALS: " .. (hudData.visualEffects and "ON" or "OFF")
+    visualToggleBtn.BackgroundColor3 = hudData.visualEffects and COLOR_GREEN_SET or COLOR_RED
+    saveConfig()
+end)
+
+local soundToggleBtn = Instance.new("TextButton", settingsMenu)
+soundToggleBtn.Size, soundToggleBtn.Position, soundToggleBtn.Font, soundToggleBtn.TextColor3, soundToggleBtn.TextSize, soundToggleBtn.ZIndex = UDim2.new(0.9,0,0,30), UDim2.new(0.05,0,0,50), Enum.Font.GothamBold, Color3.fromRGB(10,20,10), 12, 10
+soundToggleBtn.BackgroundColor3 = hudData.soundEffects and COLOR_GREEN_SET or COLOR_RED
+soundToggleBtn.Text = "SOUNDS: " .. (hudData.soundEffects and "ON" or "OFF")
+Instance.new("UICorner", soundToggleBtn).CornerRadius = UDim.new(0, 6)
+soundToggleBtn.MouseButton1Click:Connect(function()
+    hudData.soundEffects = not hudData.soundEffects
+    soundToggleBtn.Text = "SOUNDS: " .. (hudData.soundEffects and "ON" or "OFF")
+    soundToggleBtn.BackgroundColor3 = hudData.soundEffects and COLOR_GREEN_SET or COLOR_RED
+    saveConfig()
+end)
+
+settingsBtn.MouseButton1Click:Connect(function() settingsMenu.Visible = not settingsMenu.Visible end)
+
+local mainPanel = Instance.new("Frame", gui)
+mainPanel.Size, mainPanel.BackgroundColor3, mainPanel.BackgroundTransparency, mainPanel.Visible = UDim2.new(0, 420, 0, 90), COLOR_BLUE_BG, 1, false
+Instance.new("UICorner", mainPanel).CornerRadius = UDim.new(0, 12)
+local panelStroke = Instance.new("UIStroke", mainPanel) panelStroke.Color, panelStroke.Thickness, panelStroke.Transparency = COLOR_GOLD, 2, 1
+applyShine(mainPanel, false) applyShine(panelStroke, true)
+
+local toolContainer = Instance.new("Frame", mainPanel)
+toolContainer.Size, toolContainer.BackgroundTransparency = UDim2.new(1, 0, 1, -25), 1
+local listLayout = Instance.new("UIListLayout", toolContainer)
+listLayout.FillDirection, listLayout.HorizontalAlignment, listLayout.VerticalAlignment, listLayout.Padding = Enum.FillDirection.Horizontal, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center, UDim.new(0, 20)
+
+local wheelMenu, stopMenu, timerMenu
+
+local function updatePanelPositions()
+    local c = toggleBtn.Position
+    mainPanel.Position = UDim2.new(c.X.Scale, c.X.Offset - 185, c.Y.Scale, c.Y.Offset + 60)
+    settingsBtn.Position = UDim2.new(c.X.Scale, c.X.Offset + 75, c.Y.Scale, c.Y.Offset + 5)
+    settingsMenu.Position = UDim2.new(c.X.Scale, c.X.Offset + 125, c.Y.Scale, c.Y.Offset + 15)
+    if wheelMenu then wheelMenu.Position = UDim2.new(c.X.Scale, c.X.Offset - 185, c.Y.Scale, c.Y.Offset + 160) end
+    if stopMenu then stopMenu.Position = UDim2.new(c.X.Scale, c.X.Offset - 185, c.Y.Scale, c.Y.Offset + 160) end
+    if timerMenu then timerMenu.Position = UDim2.new(c.X.Scale, c.X.Offset - 185, c.Y.Scale, c.Y.Offset + 160) end
+    
+    local yPos = 15
+    if (isStopwatchRunning or elapsed > 0) and not isOpen then miniStopFrame.Position, miniStopFrame.Visible, yPos = UDim2.new(1, -175, 0, yPos), true, yPos + 80 else miniStopFrame.Visible = false end
+    if (isTimerRunning or timerRemaining > 0) and not isOpen then miniTimerFrame.Position, miniTimerFrame.Visible = UDim2.new(1, -175, 0, yPos), true else miniTimerFrame.Visible = false end
+end
+
+local function createToolBtn(icon, subText)
+    local btn = Instance.new("TextButton", toolContainer)
+    btn.Size, btn.BackgroundColor3, btn.BackgroundTransparency, btn.Text = UDim2.new(0, 75, 0, 60), COLOR_BLUE_BG, 1, ""
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+    local stroke = Instance.new("UIStroke", btn) stroke.Color, stroke.Thickness, stroke.Transparency = COLOR_GOLD, 1.5, 1
+    applyShine(btn, false) applyShine(stroke, true)
+    local ic = Instance.new("TextLabel", btn) ic.Size, ic.Position, ic.BackgroundTransparency, ic.Text, ic.TextSize = UDim2.new(1,0,0,32), UDim2.new(0,0,0,4), 1, icon, 24
+    local sub = Instance.new("TextLabel", btn) sub.Size, sub.Position, sub.BackgroundTransparency, sub.Text, sub.Font, sub.TextColor3, sub.TextSize = UDim2.new(1,0,0,20), UDim2.new(0,0,1,-22), 1, subText, Enum.Font.GothamBold, COLOR_GOLD, 10
+    return btn
+end
+local wheelBtn, stopBtn, timerBtn = createToolBtn("🎡", "WHEEL"), createToolBtn("⏱️", "STOPWATCH"), createToolBtn("⏳", "TIMER")
+
+local dragging, dragInput, dragStart, startPos = false, nil, nil, nil
+toggleBtn.InputBegan:Connect(function(input)
+    if not dragging and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+        dragging, dragInput, dragStart, startPos = true, input, input.Position, toggleBtn.Position
+    end
+end)
+UserInputService.InputChanged:Connect(function(input)
+    if dragging and input == dragInput then
+        local d = input.Position - dragStart
+        toggleBtn.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+        updatePanelPositions()
+    end
+end)
+UserInputService.InputEnded:Connect(function(input)
+    if dragging and input == dragInput then
+        dragging = false
+        if (input.Position - dragStart).Magnitude < 15 then
+            isOpen = not isOpen
+            mainPanel.Visible = isOpen
+            settingsMenu.Visible = false
+            updatePanelPositions()
+            if isOpen then
+                TweenService:Create(mainPanel, TweenInfo.new(0.3), {BackgroundTransparency = BG_TRANSPARENCY}):Play()
+                TweenService:Create(panelStroke, TweenInfo.new(0.3), {Transparency = 0}):Play()
+                for _, b in ipairs(toolContainer:GetChildren()) do
+                    if b:IsA("TextButton") then
+                        TweenService:Create(b, TweenInfo.new(0.3), {BackgroundTransparency = BG_TRANSPARENCY}):Play()
+                        local s = b:FindFirstChildOfClass("UIStroke") if s then TweenService:Create(s, TweenInfo.new(0.3), {Transparency = 0}):Play() end
+                    end
+                end
+            else
+                wheelMenu.Visible, stopMenu.Visible, timerMenu.Visible = false, false, false
+            end
+        end
+        dragInput = nil
+    end
+end)
+
+-- ==========================================
+-- 1. WHEEL (V16 AUTO-SCALING UPDATE)
+-- ==========================================
+wheelMenu = Instance.new("Frame", gui)
+wheelMenu.Size, wheelMenu.BackgroundColor3, wheelMenu.BackgroundTransparency, wheelMenu.Visible = UDim2.new(0, 420, 0, 275), COLOR_BLUE_BG, BG_TRANSPARENCY, false
+Instance.new("UICorner", wheelMenu).CornerRadius = UDim.new(0, 10)
+local wheelMenuStroke = Instance.new("UIStroke", wheelMenu) wheelMenuStroke.Color = COLOR_GOLD
+applyShine(wheelMenuStroke, true) applyShine(wheelMenu, false)
+
+local spinButton = Instance.new("TextButton", wheelMenu)
+spinButton.Size, spinButton.Position, spinButton.BackgroundColor3, spinButton.Font, spinButton.Text, spinButton.TextColor3, spinButton.TextSize = UDim2.new(0, 120, 0, 30), UDim2.new(0, 35, 0, 8), COLOR_GREEN_SET, Enum.Font.GothamBlack, "🌀 SPIN!", Color3.fromRGB(10, 30, 15), 13
+Instance.new("UICorner", spinButton).CornerRadius = UDim.new(0, 6)
+
+local arrowPointer = Instance.new("TextLabel", wheelMenu)
+arrowPointer.Size, arrowPointer.Position, arrowPointer.BackgroundTransparency, arrowPointer.Text, arrowPointer.TextColor3, arrowPointer.TextSize, arrowPointer.ZIndex = UDim2.new(0,30,0,20), UDim2.new(0,80,0,40), 1, "▼", COLOR_GOLD, 24, 6
+
+local visualWheel = Instance.new("Frame", wheelMenu)
+visualWheel.Size, visualWheel.Position, visualWheel.BackgroundColor3, visualWheel.BackgroundTransparency = UDim2.new(0, 150, 0, 150), UDim2.new(0, 20, 0, 62), COLOR_BLUE_BG, 0
+visualWheel.Rotation = 0 
+Instance.new("UICorner", visualWheel).CornerRadius = UDim.new(0.5, 0)
+local vwStroke = Instance.new("UIStroke", visualWheel) vwStroke.Color, vwStroke.Thickness = COLOR_GOLD, 3
+
+local centerHub = Instance.new("Frame", visualWheel)
+centerHub.Size, centerHub.Position, centerHub.AnchorPoint, centerHub.BackgroundColor3, centerHub.ZIndex = UDim2.new(0.22, 0, 0.22, 0), UDim2.new(0.5, 0, 0.5, 0), Vector2.new(0.5, 0.5), Color3.fromRGB(255, 255, 255), 10
+Instance.new("UICorner", centerHub).CornerRadius = UDim.new(1, 0)
+local hubStroke = Instance.new("UIStroke", centerHub) hubStroke.Color, hubStroke.Thickness = COLOR_GOLD, 1.5
+
+local sliceHolder = Instance.new("Frame", visualWheel)
+sliceHolder.Size, sliceHolder.BackgroundTransparency = UDim2.new(1, 0, 1, 0), 1
+Instance.new("UICorner", sliceHolder).CornerRadius = UDim.new(0.5, 0)
+
+local labelHolder = Instance.new("Frame", visualWheel)
+labelHolder.Size, labelHolder.BackgroundTransparency, labelHolder.ZIndex = UDim2.new(1, 0, 1, 0), 1, 8
+
+local inputContainer = Instance.new("Frame", wheelMenu)
+inputContainer.Size, inputContainer.Position, inputContainer.BackgroundTransparency = UDim2.new(0, 210, 1, -20), UDim2.new(1, -220, 0, 15), 1
+
+local function createInput(placeholder, yPos)
+    local tb = Instance.new("TextBox", inputContainer)
+    tb.Size, tb.Position, tb.BackgroundColor3, tb.TextColor3, tb.Font, tb.TextSize, tb.PlaceholderText = UDim2.new(1,0,0,30), UDim2.new(0,0,0,yPos), COLOR_BLUE_BG, COLOR_GOLD, Enum.Font.Code, 13, placeholder
+    Instance.new("UICorner", tb).CornerRadius = UDim.new(0, 6)
+    local s = Instance.new("UIStroke", tb) s.Color = COLOR_GOLD applyShine(s, true)
+    return tb
+end
+
+-- V16 Weight Input Fields
+local weightInput = createInput("Ticket Weight (e.g. 10, 50, 100)", 0)
+local nameInput = createInput("Slice Name (e.g. Rare Item)", 36)
+
+local setButton = Instance.new("TextButton", inputContainer)
+setButton.Size, setButton.Position, setButton.BackgroundColor3, setButton.Font, setButton.Text, setButton.TextColor3, setButton.TextSize = UDim2.new(1,0,0,32), UDim2.new(0,0,0,110), COLOR_GREEN_SET, Enum.Font.GothamBlack, "[ SET SLICE ]", Color3.fromRGB(10,30,15), 13
+Instance.new("UICorner", setButton).CornerRadius = UDim.new(0, 6)
+
+local clearWheelBtn = Instance.new("TextButton", inputContainer)
+clearWheelBtn.Size, clearWheelBtn.Position, clearWheelBtn.BackgroundColor3, clearWheelBtn.Font, clearWheelBtn.Text, clearWheelBtn.TextColor3, clearWheelBtn.TextSize = UDim2.new(1,0,0,28), UDim2.new(0,0,0,148), COLOR_RED, Enum.Font.GothamBlack, "[ CLEAR WHEEL ]", Color3.fromRGB(255,255,255), 12
+Instance.new("UICorner", clearWheelBtn).CornerRadius = UDim.new(0, 6)
+
+local wheelStatusLabel = Instance.new("TextLabel", inputContainer)
+wheelStatusLabel.Size, wheelStatusLabel.Position, wheelStatusLabel.BackgroundTransparency, wheelStatusLabel.Font, wheelStatusLabel.TextColor3, wheelStatusLabel.TextSize = UDim2.new(1,0,0,20), UDim2.new(0,0,0,182), 1, Enum.Font.GothamBold, COLOR_GOLD, 13
+
+local winnerPopup = Instance.new("Frame", gui)
+winnerPopup.Size, winnerPopup.Position, winnerPopup.BackgroundColor3, winnerPopup.BackgroundTransparency, winnerPopup.Visible, winnerPopup.ZIndex = UDim2.new(0, 260, 0, 130), UDim2.new(0.5, -130, 0.5, -65), COLOR_BLUE_BG, 0.1, false, 20
+Instance.new("UICorner", winnerPopup).CornerRadius = UDim.new(0, 12)
+local popStroke = Instance.new("UIStroke", winnerPopup) popStroke.Color, popStroke.Thickness = COLOR_GOLD, 2
+applyShine(winnerPopup, false) applyShine(popStroke, true)
+
+local winnerTitle = Instance.new("TextLabel", winnerPopup)
+winnerTitle.Size, winnerTitle.Position, winnerTitle.BackgroundTransparency, winnerTitle.Font, winnerTitle.Text, winnerTitle.TextColor3, winnerTitle.TextSize, winnerTitle.ZIndex = UDim2.new(1,0,0,30), UDim2.new(0,0,0,10), 1, Enum.Font.GothamBold, "🎉 WINNER! 🎉", COLOR_GOLD, 16, 21
+local winnerInfoText = Instance.new("TextLabel", winnerPopup)
+winnerInfoText.Size, winnerInfoText.Position, winnerInfoText.BackgroundTransparency, winnerInfoText.Font, winnerInfoText.TextColor3, winnerInfoText.TextSize, winnerInfoText.ZIndex = UDim2.new(1,0,0,35), UDim2.new(0,0,0,40), 1, Enum.Font.Code, Color3.fromRGB(255, 255, 255), 14, 21
+local closePopupBtn = Instance.new("TextButton", winnerPopup)
+closePopupBtn.Size, closePopupBtn.Position, closePopupBtn.BackgroundColor3, closePopupBtn.Font, closePopupBtn.Text, closePopupBtn.TextColor3, closePopupBtn.TextSize, closePopupBtn.ZIndex = UDim2.new(0,120,0,32), UDim2.new(0.5,-60,1,-42), COLOR_GREEN_SET, Enum.Font.GothamBlack, "[ OK ]", Color3.fromRGB(10,30,15), 13, 21
+Instance.new("UICorner", closePopupBtn).CornerRadius = UDim.new(0, 6)
+closePopupBtn.MouseButton1Click:Connect(function() winnerPopup.Visible = false end)
+
+local function createWedge(parent, color, startAngle, sweepAngle)
+    local step = 1.25 
+    local curr = 0
+    while curr <= sweepAngle do
+        local line = Instance.new("Frame", parent)
+        line.BorderSizePixel = 0
+        line.BackgroundColor3 = color
+        line.AnchorPoint = Vector2.new(0.5, 0.5) 
+        
+        local rad = math.rad(startAngle + curr)
+        local cx = 0.5 + (0.245 * math.cos(rad)) 
+        local cy = 0.5 + (0.245 * math.sin(rad))
+        
+        line.Position = UDim2.new(cx, 0, cy, 0)
+        line.Size = UDim2.new(0.49, 0, 0, 5) 
+        line.Rotation = startAngle + curr
+        curr = curr + step
+    end
+end
+
+-- V16 Auto-Scaling Function
+local totalWeight = 0
+local function rebuildVisualSlices()
+    sliceHolder:ClearAllChildren()
+    labelHolder:ClearAllChildren()
+    totalWeight = 0
+    
+    -- Fallback for old save data using 'deg' instead of 'weight'
+    for _, slice in ipairs(hudData.wheelSlices) do 
+        slice.weight = slice.weight or slice.deg or 1
+        totalWeight = totalWeight + slice.weight 
+    end
+    
+    if #hudData.wheelSlices == 0 then
+        wheelStatusLabel.Text = "WHEEL EMPTY"
+        return
+    end
+    
+    local currentRotation = 0
+    
+    for i, slice in ipairs(hudData.wheelSlices) do
+        -- V16 Auto-Squish Math
+        local slicePercentage = slice.weight / totalWeight
+        local visualDeg = slicePercentage * 360
+        
+        local dynamicHue = ((i - 1) * 0.6180339887) % 1
+        local uniqueColor = Color3.fromHSV(dynamicHue, 0.75, 0.95)
+        
+        createWedge(sliceHolder, uniqueColor, currentRotation - 90, visualDeg)
+        
+        local labelAngle = (currentRotation - 90) + (visualDeg / 2)
+        local rad = math.rad(labelAngle)
+        local cx = 0.5 + math.cos(rad) * 0.32
+        local cy = 0.5 + math.sin(rad) * 0.32
+        
+        local sliceLabel = Instance.new("TextLabel", labelHolder)
+        sliceLabel.Size, sliceLabel.AnchorPoint, sliceLabel.Position, sliceLabel.BackgroundTransparency = UDim2.new(0, 60, 0, 16), Vector2.new(0.5, 0.5), UDim2.new(cx, 0, cy, 0), 1
+        sliceLabel.Rotation = labelAngle
+        sliceLabel.Font = Enum.Font.GothamBlack
+        sliceLabel.Text = slice.name
+        sliceLabel.TextColor3 = Color3.fromRGB(20, 20, 20)
+        sliceLabel.TextScaled = true
+        local stroke = Instance.new("UIStroke", sliceLabel) stroke.Color, stroke.Thickness = Color3.fromRGB(255, 255, 255), 1
+        
+        currentRotation = currentRotation + visualDeg
+    end
+    -- New UI Counters!
+    wheelStatusLabel.Text = "Total Items: " .. #hudData.wheelSlices .. " | Total Weight: " .. totalWeight
+end
+rebuildVisualSlices()
+
+-- V16 Uncapped Set Button
+setButton.MouseButton1Click:Connect(function()
+    local weightNum = tonumber(string.match(weightInput.Text, "%d+"))
+    local sliceTitle = nameInput.Text ~= "" and nameInput.Text or ("Choice " .. (#hudData.wheelSlices + 1))
+    
+    if weightNum and weightNum > 0 then
+        -- Saves as 'weight' instead of 'deg'
+        table.insert(hudData.wheelSlices, {name = sliceTitle, weight = weightNum})
+        saveConfig() 
+        rebuildVisualSlices() 
+        weightInput.Text, nameInput.Text = "", ""
+    else
+        setButton.Text = "ENTER A WEIGHT!" 
+        task.wait(1.5) 
+        setButton.Text = "[ SET SLICE ]"
+    end
+end)
+
+clearWheelBtn.MouseButton1Click:Connect(function()
+    hudData.wheelSlices = {}
+    saveConfig() rebuildVisualSlices()
+end)
+
+local isSpinning = false
+spinButton.MouseButton1Click:Connect(function()
+    if isSpinning or #hudData.wheelSlices == 0 then return end
+    isSpinning = true
+    
+    local extraTurns = math.random(6, 10) * 360
+    local targetDeg = visualWheel.Rotation + extraTurns + math.random(1, 360)
+    local spinTween = TweenService:Create(visualWheel, TweenInfo.new(4.5, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out), {Rotation = targetDeg})
+    spinTween:Play()
+    
+    local tickSound = playSound("5406934065", true)
+    
+    spinTween.Completed:Connect(function()
+        isSpinning = false
+        if tickSound then pcall(function() tickSound:Stop() tickSound:Destroy() end) end
+        spawnConfettiEffect()
+        
+        -- V16 Correct Winner Logic
+        local currentRot = visualWheel.Rotation % 360
+        local pointerAngleRelative = (360 - currentRot) % 360
+        
+        local accumulated = 0
+        local landedSlice = hudData.wheelSlices[1]
+        
+        for _, slice in ipairs(hudData.wheelSlices) do
+            local slicePercentage = slice.weight / totalWeight
+            local sliceVisualDeg = slicePercentage * 360
+            
+            if pointerAngleRelative >= accumulated and pointerAngleRelative < (accumulated + sliceVisualDeg) then
+                landedSlice = slice
+                break
+            end
+            accumulated = accumulated + sliceVisualDeg
+        end
+        
+        local truePercentage = math.floor(((landedSlice.weight / totalWeight) * 100) + 0.5)
+        winnerInfoText.Text = landedSlice.name .. " (" .. truePercentage .. "%)"
+        winnerPopup.Visible = true
+    end)
+end)
+
+wheelBtn.MouseButton1Click:Connect(function() wheelMenu.Visible = not wheelMenu.Visible stopMenu.Visible, timerMenu.Visible = false, false end)
+
+-- ==========================================
+-- 2 & 3. STOPWATCH & TIMER 
+-- ==========================================
+local function createMenu(name, h)
+    local m = Instance.new("Frame", gui)
+    m.Name, m.Size, m.BackgroundColor3, m.BackgroundTransparency, m.Visible = name, UDim2.new(0,420,0,h), COLOR_BLUE_BG, BG_TRANSPARENCY, false
+    Instance.new("UICorner", m).CornerRadius = UDim.new(0, 10)
+    local s = Instance.new("UIStroke", m) s.Color = COLOR_GOLD applyShine(m, false) applyShine(s, true)
+    return m
+end
+stopMenu = createMenu("StopMenu", 110)
+timerMenu = createMenu("TimerMenu", 190)
+
+local counterDisplay = Instance.new("TextLabel", stopMenu)
+counterDisplay.Size, counterDisplay.Position, counterDisplay.BackgroundTransparency, counterDisplay.Font, counterDisplay.Text, counterDisplay.TextColor3, counterDisplay.TextSize = UDim2.new(1,0,0,45), UDim2.new(0,0,0,10), 1, Enum.Font.Code, "00:00.00", COLOR_GOLD, 32
+
+local actionBtn = Instance.new("TextButton", stopMenu)
+actionBtn.Size, actionBtn.Position, actionBtn.BackgroundColor3, actionBtn.Font, actionBtn.Text, actionBtn.TextColor3, actionBtn.TextSize = UDim2.new(0,120,0,35), UDim2.new(0.5,-60,0,60), COLOR_GREEN_SET, Enum.Font.GothamBold, "START", Color3.fromRGB(10,30,15), 14
+Instance.new("UICorner", actionBtn).CornerRadius = UDim.new(0, 6)
+
+local function formatTime(t) return string.format("%02d:%02d.%02d", math.floor(t / 60), math.floor(t % 60), math.floor((t * 100) % 100)) end
+counterDisplay.Text = formatTime(elapsed)
+miniStopText.Text = "⏱️ " .. formatTime(elapsed)
+
+local function resetStopwatchState()
+    isStopwatchRunning = false elapsed = 0 hudData.stopwatchTime = 0 saveConfig()
+    actionBtn.Text, actionBtn.BackgroundColor3, actionBtn.TextColor3 = "START", COLOR_GREEN_SET, Color3.fromRGB(10,30,15)
+    miniStopBtn.Text, miniStopBtn.BackgroundColor3, miniStopBtn.TextColor3 = "START", COLOR_GREEN_SET, Color3.fromRGB(10,30,15)
+    if stopConnection then stopConnection:Disconnect() stopConnection = nil end
+    counterDisplay.Text, miniStopText.Text = "00:00.00", "⏱️ 00:00.00"
+    updatePanelPositions()
+end
+
+local function toggleStopwatch()
+    isStopwatchRunning = not isStopwatchRunning
+    if isStopwatchRunning then
+        actionBtn.Text, actionBtn.BackgroundColor3, actionBtn.TextColor3 = "PAUSE", COLOR_RED, Color3.fromRGB(255,255,255)
+        miniStopBtn.Text, miniStopBtn.BackgroundColor3, miniStopBtn.TextColor3 = "PAUSE", COLOR_RED, Color3.fromRGB(255,255,255)
+        local startTime = tick() - elapsed
+        stopConnection = RunService.RenderStepped:Connect(function()
+            elapsed = tick() - startTime
+            local formatted = formatTime(elapsed)
+            counterDisplay.Text, miniStopText.Text = formatted, "⏱️ " .. formatted
+        end)
+    else 
+        actionBtn.Text, actionBtn.BackgroundColor3, actionBtn.TextColor3 = "RESUME", COLOR_GREEN_SET, Color3.fromRGB(10,30,15)
+        miniStopBtn.Text, miniStopBtn.BackgroundColor3, miniStopBtn.TextColor3 = "RESUME", COLOR_GREEN_SET, Color3.fromRGB(10,30,15)
+        if stopConnection then stopConnection:Disconnect() stopConnection = nil end
+        hudData.stopwatchTime = elapsed saveConfig()
+    end
+    updatePanelPositions()
+end
+miniStopBtn.MouseButton1Click:Connect(toggleStopwatch) actionBtn.MouseButton1Click:Connect(toggleStopwatch)
+miniStopX.MouseButton1Click:Connect(resetStopwatchState)
+stopBtn.MouseButton1Click:Connect(function() stopMenu.Visible = not stopMenu.Visible wheelMenu.Visible, timerMenu.Visible = false, false end)
+
+local pickerContainer = Instance.new("Frame", timerMenu)
+pickerContainer.Size, pickerContainer.BackgroundTransparency = UDim2.new(1,0,0,130), 1
+local tLayout = Instance.new("UIListLayout", pickerContainer)
+tLayout.FillDirection, tLayout.HorizontalAlignment, tLayout.VerticalAlignment, tLayout.Padding = Enum.FillDirection.Horizontal, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center, UDim.new(0,15)
+
+local timerDisplays = {}
+local function createRedmiPicker(title, maxVal, currentVal, saveKey)
+    local card = Instance.new("Frame", pickerContainer)
+    card.Size, card.BackgroundColor3, card.BackgroundTransparency = UDim2.new(0,110,0,120), COLOR_BLUE_BG, 0.2
+    Instance.new("UICorner", card).CornerRadius = UDim.new(0,8)
+    local s = Instance.new("UIStroke", card) s.Color = COLOR_GOLD applyShine(card, false) applyShine(s, true)
+    
+    local header = Instance.new("TextLabel", card)
+    header.Size, header.BackgroundTransparency, header.Text, header.Font, header.TextColor3, header.TextSize = UDim2.new(1,0,0,20), 1, title, Enum.Font.GothamBold, COLOR_GOLD, 11
+    local valDisplay = Instance.new("TextLabel", card)
+    valDisplay.Size, valDisplay.Position, valDisplay.BackgroundTransparency, valDisplay.Font, valDisplay.Text, valDisplay.TextColor3, valDisplay.TextSize = UDim2.new(1,0,0,40), UDim2.new(0,0,0,30), 1, Enum.Font.Code, string.format("%02d", currentVal), COLOR_GOLD, 26
+    timerDisplays[saveKey] = valDisplay
+
+    local function makeBtn(txt, posx, valDir)
+        local b = Instance.new("TextButton", card)
+        b.Size, b.Position, b.BackgroundColor3, b.Text, b.Font, b.TextColor3 = UDim2.new(0,35,0,25), UDim2.new(0.5,posx,0,80), COLOR_BLUE_BG, txt, Enum.Font.Code, COLOR_GOLD
+        Instance.new("UICorner", b) local st = Instance.new("UIStroke", b) st.Color = COLOR_GOLD applyShine(b, false) applyShine(st, true)
+        
+        local isHolding, val = currentVal, currentVal
+        local function updateVal()
+            if isTimerRunning then return end
+            val = (val + valDir) % (maxVal + 1)
+            valDisplay.Text, hudData.timerSettings[saveKey] = string.format("%02d", val), val
+            saveConfig()
+        end
+        b.InputBegan:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+                isHolding = true updateVal() task.wait(0.35) while isHolding do updateVal() task.wait(0.06) end
+            end
+        end)
+        b.InputEnded:Connect(function(inp)
+            if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then isHolding = false end
+        end)
+    end
+    makeBtn("+", -40, 1) makeBtn("-", 5, -1)
+end
+
+createRedmiPicker("HOURS", 23, hudData.timerSettings.hours, "hours")
+createRedmiPicker("MINS", 59, hudData.timerSettings.mins, "mins")
+createRedmiPicker("SECS", 59, hudData.timerSettings.secs, "secs")
+
+local startTimerBtn = Instance.new("TextButton", timerMenu)
+startTimerBtn.Size, startTimerBtn.Position, startTimerBtn.BackgroundColor3, startTimerBtn.Font, startTimerBtn.Text, startTimerBtn.TextColor3, startTimerBtn.TextSize = UDim2.new(0,200,0,35), UDim2.new(0.5,-100,1,-45), COLOR_GREEN_SET, Enum.Font.GothamBlack, "[ START TIMER ]", Color3.fromRGB(10,30,15), 13
+Instance.new("UICorner", startTimerBtn).CornerRadius = UDim.new(0, 6)
+
+local function formatTimerText(h,m,s) return string.format("⏳ %02d:%02d:%02d", h, m, s) end
+
+local function resetTimerState()
+    isTimerRunning = false timerRemaining = 0
+    startTimerBtn.Text, startTimerBtn.BackgroundColor3, startTimerBtn.TextColor3 = "[ START TIMER ]", COLOR_GREEN_SET, Color3.fromRGB(10,30,15)
+    miniTimerBtn.Text, miniTimerBtn.BackgroundColor3, miniTimerBtn.TextColor3 = "START", COLOR_GREEN_SET, Color3.fromRGB(10,30,15)
+    timerDisplays.hours.Text, timerDisplays.mins.Text, timerDisplays.secs.Text = string.format("%02d", hudData.timerSettings.hours), string.format("%02d", hudData.timerSettings.mins), string.format("%02d", hudData.timerSettings.secs)
+    miniTimerText.Text = formatTimerText(hudData.timerSettings.hours, hudData.timerSettings.mins, hudData.timerSettings.secs)
+    updatePanelPositions()
+end
+
+local function triggerTimerAlarm()
+    if not hudData.soundEffects and not hudData.visualEffects then return end
+    
+    local alarmSound
+    if hudData.soundEffects then
+        alarmSound = Instance.new("Sound", gui)
+        alarmSound.SoundId = "rbxassetid://2124207508"
+        alarmSound.Looped = true
+        alarmSound.Volume = 1
+        alarmSound:Play()
+    end
+    
+    if hudData.visualEffects then flashScreen.Visible = true end
+    local startTime = tick()
+    
+    task.spawn(function()
+        while tick() - startTime < 3 do
+            if hudData.visualEffects then
+                flashScreen.BackgroundTransparency = 0.8
+                timerMenu.BackgroundColor3 = COLOR_RED
+                if miniTimerFrame then miniTimerFrame.BackgroundColor3 = COLOR_RED end
+            end
+            task.wait(0.15)
+            if hudData.visualEffects then
+                flashScreen.BackgroundTransparency = 1
+                timerMenu.BackgroundColor3 = COLOR_BLUE_BG
+                if miniTimerFrame then miniTimerFrame.BackgroundColor3 = COLOR_BLUE_BG end
+            end
+            task.wait(0.15)
+        end
+        flashScreen.Visible = false
+        timerMenu.BackgroundColor3 = COLOR_BLUE_BG
+        if miniTimerFrame then miniTimerFrame.BackgroundColor3 = COLOR_BLUE_BG end
+        if alarmSound then alarmSound:Stop() alarmSound:Destroy() end
+    end)
+end
+
+local function toggleTimer()
+    if isTimerRunning then
+        isTimerRunning = false
+        startTimerBtn.Text, startTimerBtn.BackgroundColor3, startTimerBtn.TextColor3 = "[ RESUME ]", COLOR_GREEN_SET, Color3.fromRGB(10,30,15)
+        miniTimerBtn.Text, miniTimerBtn.BackgroundColor3, miniTimerBtn.TextColor3 = "RESUME", COLOR_GREEN_SET, Color3.fromRGB(10,30,15)
+    else
+        if timerRemaining <= 0 then timerRemaining = (hudData.timerSettings.hours * 3600) + (hudData.timerSettings.mins * 60) + hudData.timerSettings.secs end
+        if timerRemaining > 0 then
+            isTimerRunning = true
+            startTimerBtn.Text, startTimerBtn.BackgroundColor3, startTimerBtn.TextColor3 = "[ PAUSE ]", COLOR_RED, Color3.fromRGB(255,255,255)
+            miniTimerBtn.Text, miniTimerBtn.BackgroundColor3, miniTimerBtn.TextColor3 = "PAUSE", COLOR_RED, Color3.fromRGB(255,255,255)
+            
+            if timerThread then task.cancel(timerThread) end
+            timerThread = task.spawn(function()
+                while timerRemaining > 0 and isTimerRunning do
+                    task.wait(1)
+                    if isTimerRunning then
+                        timerRemaining = timerRemaining - 1
+                        local h, m, s = math.floor(timerRemaining/3600), math.floor((timerRemaining%3600)/60), timerRemaining%60
+                        timerDisplays.hours.Text, timerDisplays.mins.Text, timerDisplays.secs.Text = string.format("%02d",h), string.format("%02d",m), string.format("%02d",s)
+                        miniTimerText.Text = formatTimerText(h, m, s)
+                    end
+                end
+                if timerRemaining <= 0 and isTimerRunning then triggerTimerAlarm() resetTimerState() end
+            end)
+        end
+    end
+    updatePanelPositions()
+end
+miniTimerBtn.MouseButton1Click:Connect(toggleTimer) startTimerBtn.MouseButton1Click:Connect(toggleTimer)
+miniTimerX.MouseButton1Click:Connect(resetTimerState)
+miniTimerText.Text = formatTimerText(hudData.timerSettings.hours, hudData.timerSettings.mins, hudData.timerSettings.secs)
+timerBtn.MouseButton1Click:Connect(function() timerMenu.Visible = not timerMenu.Visible wheelMenu.Visible, stopMenu.Visible = false, false end)
+
+updatePanelPositions()
+
+local resetBtn = Instance.new("TextButton", mainPanel)
+resetBtn.Size, resetBtn.Position, resetBtn.BackgroundColor3, resetBtn.Font, resetBtn.Text, resetBtn.TextColor3, resetBtn.TextSize = UDim2.new(0,100,0,20), UDim2.new(0.5,-50,1,-22), COLOR_RED, Enum.Font.Code, "[ RESET DATA ]", Color3.fromRGB(255,255,255), 10
+Instance.new("UICorner", resetBtn).CornerRadius = UDim.new(0, 4)
+resetBtn.MouseButton1Click:Connect(function()
+    hudData = {wheelSlices = {}, timerSettings = {hours = 0, mins = 0, secs = 0}, stopwatchTime = 0, visualEffects = true, soundEffects = true}
+    saveConfig() rebuildVisualSlices() resetStopwatchState() resetTimerState() winnerPopup.Visible = false
+    visualToggleBtn.Text = "VISUALS: ON" visualToggleBtn.BackgroundColor3 = COLOR_GREEN_SET
+    soundToggleBtn.Text = "SOUNDS: ON" soundToggleBtn.BackgroundColor3 = COLOR_GREEN_SET
+end)
